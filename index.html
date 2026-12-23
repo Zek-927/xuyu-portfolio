@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>玄域秘境 · 蒋子坤｜系统与战斗策划作品集</title>
+<meta name="description" content="东方玄幻 2D 俯视角动作 Roguelike《玄域秘境》系统与战斗策划作品集：双段攻击与动作判定、一局流程、数值设计、敌人 AI、三区域关卡与技术实现。">
+<meta name="theme-color" content="#0d1117">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d1117'/><text x='50' y='70' font-size='58' text-anchor='middle' fill='%23c9a86a' font-family='serif'>玄</text></svg>">
+<style>
+/* ========== 基础 ========== */
+:root{
+  --bg:#0d1117;
+  --bg-2:#111721;
+  --panel:rgba(255,255,255,.035);
+  --panel-2:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.10);
+  --line-strong:rgba(255,255,255,.18);
+  --text:#e9ecf1;
+  --muted:#98a2ae;
+  --muted-2:#7b8695;
+  --gold:#c9a86a;
+  --gold-soft:rgba(201,168,106,.14);
+  --jade:#7fb99a;
+  --jade-soft:rgba(127,185,154,.14);
+  --rose:#d98aa0;
+  --radius:16px;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","SimSun",serif;
+  --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:var(--sans); font-size:16px; line-height:1.75;
+  -webkit-font-smoothing:antialiased; overflow-x:hidden;
+}
+img{display:block; max-width:100%}
+a{color:inherit; text-decoration:none}
+::selection{background:rgba(201,168,106,.28)}
+
+.wrap{max-width:1180px; margin:0 auto; padding:0 clamp(18px,4vw,40px)}
+.serif{font-family:var(--serif)}
+
+/* 滚动进度 */
+.progress{position:fixed; top:0; left:0; height:2px; width:0; z-index:99;
+  background:linear-gradient(90deg,var(--jade),var(--gold)); transition:width .1s linear}
+
+/* ========== 导航 ========== */
+.nav{position:sticky; top:0; z-index:60; backdrop-filter:blur(16px);
+  background:rgba(13,17,23,.78); border-bottom:1px solid var(--line)}
+.nav .inner{max-width:1180px; margin:0 auto; padding:10px clamp(18px,4vw,40px);
+  display:flex; align-items:center; gap:20px}
+.nav .brand{display:flex; flex-direction:column; line-height:1.25; white-space:nowrap}
+.nav .brand .n{font-family:var(--serif); font-size:17px; font-weight:700; letter-spacing:.08em}
+.nav .brand .r{font-size:11px; color:var(--muted-2); letter-spacing:.16em}
+.nav .links{display:flex; gap:2px; margin-left:auto; overflow-x:auto; scrollbar-width:none;
+  mask-image:linear-gradient(90deg,transparent,#000 10px,#000 calc(100% - 10px),transparent)}
+.nav .links::-webkit-scrollbar{display:none}
+.nav .links a{padding:7px 12px; border-radius:999px; font-size:13.5px; color:var(--muted);
+  white-space:nowrap; transition:.22s}
+.nav .links a:hover{color:var(--text); background:var(--panel-2)}
+.nav .links a.on{color:#0d1117; background:var(--gold); font-weight:500}
+.nav .cta{margin-left:6px; padding:8px 16px; border-radius:999px; font-size:13.5px;
+  border:1px solid rgba(201,168,106,.5); color:var(--gold); white-space:nowrap; transition:.22s}
+.nav .cta:hover{background:var(--gold); color:#0d1117}
+
+/* ========== Hero ========== */
+.hero{position:relative; min-height:min(88vh,760px); display:flex; align-items:center;
+  overflow:hidden; border-bottom:1px solid var(--line); background:#0b0f18}
+.hero .bg{position:absolute; inset:-6%; background:url("assets/hero-cover-ext.jpg") center/cover no-repeat;
+  filter:blur(46px) saturate(.65) brightness(.32); transform:scale(1.05)}
+.hero .veil{position:absolute; inset:0;
+  background:
+    linear-gradient(180deg, rgba(13,17,23,.92) 0%, rgba(13,17,23,.55) 42%, rgba(13,17,23,.9) 100%),
+    radial-gradient(60% 55% at 20% 72%, rgba(127,185,154,.14), transparent 70%)}
+.hero .inner{position:relative; width:100%; max-width:1320px; margin:0 auto;
+  padding:clamp(40px,7vw,80px) clamp(18px,4vw,40px) clamp(30px,5vw,54px);
+  display:grid; grid-template-columns:minmax(0,.88fr) minmax(0,1.22fr);
+  gap:clamp(26px,4vw,52px); align-items:center}
+.hero .copy{min-width:0}
+.hero .art{margin:0}
+.hero .art img{display:block; width:100%; height:auto; border-radius:14px;
+  border:1px solid rgba(214,179,110,.22); box-shadow:0 36px 80px -28px rgba(0,0,0,.92)}
+.eyebrow{display:inline-flex; align-items:center; gap:10px; font-size:11.5px; letter-spacing:.28em;
+  color:var(--jade); border:1px solid rgba(127,185,154,.32); border-radius:999px; padding:6px 14px}
+.hero h1{margin:20px 0 8px; font-family:var(--serif); font-weight:900;
+  font-size:clamp(46px,9vw,102px); line-height:1.02; letter-spacing:.06em;
+  background:linear-gradient(112deg,#fff 8%,#f6ead2 44%,var(--gold) 96%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  text-shadow:0 20px 60px rgba(0,0,0,.4)}
+.hero .sub{font-family:var(--serif); font-size:clamp(15px,2.1vw,20px); color:#cfd7e0; margin:0 0 16px; letter-spacing:.04em}
+.hero .lead{max-width:620px; color:#b9c2cd; font-size:15.5px; margin:0 0 28px}
+.hero .meta{display:flex; flex-wrap:wrap; gap:9px}
+.hero .meta .chip{display:inline-flex; gap:8px; align-items:center; padding:7px 13px; border-radius:10px;
+  border:1px solid var(--line); background:rgba(13,17,23,.5); font-size:13px; color:#d6dde5}
+.hero .meta .chip b{color:var(--gold); font-weight:500}
+.hero .scroll{display:inline-flex; align-items:center; gap:8px; margin-top:26px; font-size:12.5px;
+  letter-spacing:.18em; color:var(--muted-2)}
+.hero .scroll i{display:block; width:1px; height:30px; background:linear-gradient(var(--gold),transparent)}
+
+/* ========== 数字条 ========== */
+.stats{border-bottom:1px solid var(--line); background:linear-gradient(180deg,rgba(255,255,255,.02),transparent)}
+.stats .row{display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--line)}
+.stats .cell{background:var(--bg); padding:26px clamp(12px,2vw,26px)}
+.stats .num{font-family:var(--serif); font-size:clamp(28px,4vw,42px); font-weight:700; color:var(--gold); line-height:1}
+.stats .lbl{margin-top:8px; font-size:13px; color:var(--muted)}
+
+/* ========== 区块 ========== */
+section.blk{padding:clamp(54px,8vw,96px) 0; border-bottom:1px solid var(--line)}
+section.blk:nth-of-type(even){background:linear-gradient(180deg,rgba(255,255,255,.014),transparent 40%)}
+.head{display:flex; align-items:flex-start; gap:20px; margin-bottom:clamp(26px,4vw,44px)}
+.head .no{font-family:var(--serif); font-size:13px; color:var(--gold); border:1px solid rgba(201,168,106,.4);
+  border-radius:10px; padding:6px 11px; letter-spacing:.1em; margin-top:6px; white-space:nowrap}
+.head h2{margin:0; font-family:var(--serif); font-size:clamp(25px,3.6vw,40px); line-height:1.25; letter-spacing:.05em}
+.head p{margin:10px 0 0; color:var(--muted); max-width:720px; font-size:15px}
+.head .rule{flex:1; height:1px; margin-top:24px; background:linear-gradient(90deg,var(--line-strong),transparent)}
+
+.two{display:grid; grid-template-columns:1.05fr 1fr; gap:clamp(24px,4vw,48px); align-items:center}
+.two.rev{grid-template-columns:1fr 1.05fr}
+
+.shot{position:relative; border-radius:var(--radius); overflow:hidden; border:1px solid var(--line-strong);
+  box-shadow:0 30px 70px -34px rgba(0,0,0,.9); cursor:zoom-in; background:#000}
+.shot img{width:100%; height:auto; transition:transform .5s ease}
+.shot:hover img{transform:scale(1.015)}
+.shot figcaption{position:absolute; left:0; right:0; bottom:0; padding:12px 16px; font-size:12.5px;
+  color:#cfd7e0; background:linear-gradient(transparent,rgba(6,9,13,.86)); letter-spacing:.02em}
+.shot.wide figcaption{position:static; padding:13px 2px 0; background:none;
+  color:var(--muted); font-size:13px}
+
+.note{font-size:13.5px; color:var(--muted-2); margin-top:12px; line-height:1.65}
+
+/* 元信息表 */
+.metagrid{display:grid; grid-template-columns:repeat(2,1fr); gap:1px; background:var(--line);
+  border:1px solid var(--line); border-radius:14px; overflow:hidden}
+.metagrid .it{background:var(--bg-2); padding:14px 18px}
+.metagrid .k{font-size:12px; color:var(--muted-2); letter-spacing:.06em}
+.metagrid .v{margin-top:3px; font-size:14.5px; color:#dfe5ec}
+
+.bullets{list-style:none; margin:22px 0 0; padding:0; display:grid; gap:12px}
+.bullets li{position:relative; padding-left:22px; color:#c8d0da; font-size:15px}
+.bullets li::before{content:""; position:absolute; left:4px; top:.72em; width:7px; height:7px;
+  border-radius:2px; background:var(--jade); transform:rotate(45deg)}
+.bullets li b{color:#fff; font-weight:600}
+
+/* 帧序列 */
+.frames{display:grid; grid-template-columns:repeat(6,1fr); gap:10px; margin-top:6px}
+.frame{position:relative; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:#000}
+.frame img{width:100%; aspect-ratio:1/1; object-fit:cover}
+.frame .tag{position:absolute; left:7px; bottom:7px; padding:3px 9px 4px; font-size:11px;
+  border-radius:7px; background:rgba(6,9,13,.8); color:#eef2f6; letter-spacing:.02em;
+  box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.frame .no{position:absolute; top:7px; left:7px; font-size:11px; color:var(--gold); font-family:var(--serif);
+  padding:2px 7px; border-radius:6px; background:rgba(6,9,13,.7)}
+
+/* 时间轴条 */
+.timeline{margin-top:22px; border:1px solid var(--line); border-radius:14px; padding:18px 20px; background:var(--panel)}
+.timeline .bar{position:relative; height:34px; border-radius:8px; overflow:hidden; display:flex;
+  border:1px solid var(--line-strong)}
+.timeline .seg{display:flex; align-items:center; justify-content:center; font-size:12px; color:#0d1117; font-weight:600}
+.timeline .seg.a{flex:9; background:linear-gradient(90deg,#8fbfa6,#a9cdb8)}
+.timeline .seg.b{flex:8; background:linear-gradient(90deg,#d8c193,#c9a86a)}
+.timeline .seg.c{flex:16; background:linear-gradient(90deg,#3f4854,#5b6673); color:#dfe5ec}
+.timeline .legend{display:flex; flex-wrap:wrap; gap:18px; margin-top:12px; font-size:12.5px; color:var(--muted)}
+.timeline .legend i{display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:7px}
+
+/* 决策卡 */
+.cards{display:grid; grid-template-columns:repeat(3,1fr); gap:16px}
+.card{border:1px solid var(--line); border-radius:var(--radius); padding:22px; background:
+  linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.012)); transition:.28s}
+.card:hover{border-color:rgba(201,168,106,.42); transform:translateY(-3px)}
+.card .idx{font-family:var(--serif); font-size:12.5px; color:var(--gold); letter-spacing:.16em}
+.card h3{margin:8px 0 10px; font-family:var(--serif); font-size:19px; line-height:1.4; letter-spacing:.02em}
+.card p{margin:0; font-size:14.2px; color:#bcc5d0; line-height:1.72}
+.formula{margin:14px 0 12px; padding:10px 12px; border-radius:10px; background:var(--gold-soft);
+  border:1px solid rgba(201,168,106,.26); font-family:var(--serif); font-size:15px; color:#f0dcb6; letter-spacing:.02em}
+
+/* 流程 */
+.flow{display:grid; grid-template-columns:repeat(4,1fr); gap:0; margin:8px 0 6px;
+  border:1px solid var(--line); border-radius:var(--radius); overflow:hidden}
+.flow .step{position:relative; padding:22px 20px; background:var(--bg-2); border-right:1px solid var(--line)}
+.flow .step:last-child{border-right:none}
+.flow .step .n{font-family:var(--serif); font-size:12px; color:var(--jade); letter-spacing:.18em}
+.flow .step h4{margin:8px 0 6px; font-family:var(--serif); font-size:18px; letter-spacing:.03em}
+.flow .step span{font-size:13px; color:var(--muted)}
+.flow .step::after{content:""; position:absolute; right:-6px; top:50%; width:11px; height:11px;
+  border-top:1px solid var(--line-strong); border-right:1px solid var(--line-strong);
+  transform:translateY(-50%) rotate(45deg); background:var(--bg-2); z-index:2}
+.flow .step:last-child::after{display:none}
+
+.mini3{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:22px}
+.mini{border:1px solid var(--line); border-radius:14px; padding:18px; background:var(--panel)}
+.mini h5{margin:0 0 8px; font-size:14.5px; color:#e8edf3; font-family:var(--serif); letter-spacing:.03em}
+.mini p{margin:0; font-size:13.8px; color:#b3bdc9; line-height:1.7}
+
+/* 数值表 */
+.tables{display:grid; grid-template-columns:1fr; gap:14px}
+.tbl{border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--bg-2)}
+.tbl .t{display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line);
+  font-family:var(--serif); font-size:15px; color:#eef2f7; letter-spacing:.04em}
+.tbl .t em{font-style:normal; font-size:12px; color:var(--gold); border:1px solid rgba(201,168,106,.35);
+  padding:2px 8px; border-radius:6px; letter-spacing:.06em}
+table{width:100%; border-collapse:collapse; font-size:13.8px}
+th,td{padding:9px 16px; text-align:left; border-bottom:1px solid rgba(255,255,255,.06)}
+th{font-weight:400; color:var(--muted-2); font-size:12.5px; letter-spacing:.06em}
+td:first-child{color:#dfe6ee; white-space:nowrap}
+td:last-child{color:#f0e3c6; font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:rgba(255,255,255,.025)}
+
+.insights{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:20px}
+.insight{border-left:2px solid var(--jade); padding:4px 0 4px 16px}
+.insight h5{margin:0 0 6px; font-family:var(--serif); font-size:16px}
+.insight p{margin:0; font-size:13.8px; color:#b3bdc9}
+.insight .fx{margin-top:10px; font-family:var(--serif); color:var(--jade); font-size:15px; letter-spacing:.02em}
+
+/* 敌人 */
+.enemies{display:grid; grid-template-columns:repeat(3,1fr); gap:16px}
+.enemy{border:1px solid var(--line); border-radius:var(--radius); padding:20px; background:var(--bg-2); position:relative}
+.enemy .role{position:absolute; top:18px; right:18px; font-size:11px; color:var(--jade);
+  border:1px solid rgba(127,185,154,.35); border-radius:6px; padding:2px 8px}
+.enemy.boss .role{color:var(--rose); border-color:rgba(217,138,160,.4)}
+.enemy h3{margin:0 0 4px; font-family:var(--serif); font-size:19px; letter-spacing:.03em}
+.enemy .kv{font-size:12.5px; color:var(--muted-2); margin-bottom:12px}
+.enemy p{margin:0; font-size:13.8px; color:#b9c3cf; line-height:1.72}
+.enemy .learn{margin-top:12px; padding-top:12px; border-top:1px dashed rgba(255,255,255,.14);
+  font-size:13px; color:var(--gold)}
+
+.states{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:20px;
+  border:1px solid var(--line); border-radius:12px; padding:14px 16px; background:var(--panel)}
+.states span.s{padding:5px 12px; border-radius:8px; background:var(--jade-soft); border:1px solid rgba(127,185,154,.3);
+  font-size:13px; color:#bfe0cf}
+.states span.ar{color:var(--muted-2); font-size:13px}
+
+/* 关卡 */
+.regions{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:22px}
+.region{border:1px solid var(--line); border-radius:var(--radius); padding:20px; background:var(--bg-2)}
+.region .tag{font-size:11.5px; letter-spacing:.14em; color:var(--gold)}
+.region h3{margin:8px 0 6px; font-family:var(--serif); font-size:18px}
+.region .size{font-size:12.5px; color:var(--jade); margin-bottom:10px; font-variant-numeric:tabular-nums}
+.region p{margin:0; font-size:13.6px; color:#b3bdc9; line-height:1.7}
+.region .big{margin-top:12px; font-family:var(--serif); font-size:24px; color:var(--gold); font-weight:700; line-height:1.2}
+.region .big-lbl{font-size:12px; color:var(--muted); margin-top:3px}
+
+/* 技术分层 */
+.stack{border:1px solid var(--line); border-radius:14px; overflow:hidden}
+.stack .row{display:grid; grid-template-columns:96px 200px 1fr; border-bottom:1px solid var(--line)}
+.stack .row:last-child{border-bottom:none}
+.stack .row .k{padding:12px 16px; background:rgba(255,255,255,.03); font-family:var(--serif);
+  font-size:14px; color:var(--gold); letter-spacing:.05em}
+.stack .row .duty{padding:12px 16px; font-size:13.8px; color:#dfe6ee; background:rgba(255,255,255,.015)}
+.stack .row .v{padding:12px 16px; font-size:13.8px; color:#bcc6d1}
+.stack .row .v b{color:#fff; font-weight:600}
+
+/* 开发流程竖排 */
+.devflow{border:1px solid var(--line); border-radius:14px; overflow:hidden}
+.devflow .step{padding:14px 18px; background:var(--bg-2); border-bottom:1px solid var(--line)}
+.devflow .step:last-child{border-bottom:none}
+.devflow .step h5{margin:0 0 4px; font-family:var(--serif); font-size:15px; color:#eef2f7}
+.devflow .step span{font-size:13px; color:var(--muted)}
+
+/* 进度 */
+.plans{display:grid; grid-template-columns:1.1fr 1.1fr 1fr; gap:16px}
+.plan{border:1px solid var(--line); border-radius:var(--radius); padding:20px; background:var(--bg-2)}
+.plan h4{margin:0 0 12px; font-family:var(--serif); font-size:16px; display:flex; align-items:center; gap:9px}
+.plan h4 i{width:8px; height:8px; border-radius:50%; display:inline-block}
+.plan.done h4 i{background:var(--jade)}
+.plan.next h4 i{background:var(--gold)}
+.plan.todo h4 i{background:#5b6673}
+.plan ul{margin:0; padding:0; list-style:none; display:grid; gap:9px}
+.plan li{position:relative; padding-left:16px; font-size:13.5px; color:#b6c0cc; line-height:1.65}
+.plan li::before{content:""; position:absolute; left:2px; top:.7em; width:5px; height:5px; border-radius:1px;
+  background:var(--muted-2); transform:rotate(45deg)}
+.plan li b{color:#e6ecf3; font-weight:600}
+
+/* 关于 / 联系 */
+.about{display:grid; grid-template-columns:1.3fr .9fr; gap:clamp(24px,4vw,48px); align-items:start}
+.about p{color:#c2ccd7; font-size:15px; margin:0 0 14px}
+.contact-card{border:1px solid var(--line); border-radius:var(--radius); padding:24px; background:
+  linear-gradient(160deg,rgba(201,168,106,.10),rgba(255,255,255,.02))}
+.contact-card h4{margin:0 0 14px; font-family:var(--serif); font-size:17px}
+.contact-card .line{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid rgba(255,255,255,.07); font-size:14px}
+.contact-card .line:last-of-type{border-bottom:none}
+.contact-card .line .k{color:var(--muted-2); font-size:12.5px; width:58px; flex:none}
+.contact-card a{border-bottom:1px dashed rgba(201,168,106,.5)}
+.contact-card a:hover{color:var(--gold)}
+
+footer{padding:34px 0 46px; text-align:center; color:var(--muted-2); font-size:12.5px}
+footer .fl{display:flex; justify-content:center; gap:18px; flex-wrap:wrap; margin-bottom:10px; color:var(--muted)}
+
+/* 灯箱 */
+.lb{position:fixed; inset:0; z-index:120; background:rgba(6,9,13,.94); display:none;
+  align-items:center; justify-content:center; padding:3vw; cursor:zoom-out}
+.lb.on{display:flex}
+.lb img{max-width:100%; max-height:100%; border-radius:10px; box-shadow:0 40px 90px rgba(0,0,0,.85)}
+.lb .close{position:absolute; top:18px; right:22px; font-size:26px; color:#cfd7e0}
+
+/* 出现动画 */
+.rv{opacity:0; transform:translateY(18px); transition:opacity .7s ease, transform .7s ease}
+.rv.in{opacity:1; transform:none}
+
+/* 响应式 */
+@media (max-width:980px){
+  .hero{min-height:auto}
+  .hero .inner{grid-template-columns:1fr}
+  .hero .art{order:-1; max-width:640px}
+  .two,.two.rev,.about{grid-template-columns:1fr}
+  .stats .row{grid-template-columns:repeat(2,1fr)}
+  .cards,.mini3,.insights,.enemies,.regions,.plans{grid-template-columns:1fr}
+  .flow{grid-template-columns:1fr 1fr}
+  .flow .step:nth-child(2)::after{display:none}
+  .frames{grid-template-columns:repeat(3,1fr)}
+  .nav .links{display:none}
+}
+@media (max-width:560px){
+  .flow{grid-template-columns:1fr}
+  .flow .step::after{display:none}
+  .frames{grid-template-columns:repeat(2,1fr)}
+  .metagrid{grid-template-columns:1fr}
+  .stack .row{grid-template-columns:1fr}
+  .stack .row .k{border-bottom:1px solid var(--line)}
+}
+@media (prefers-reduced-motion:reduce){ .rv{opacity:1; transform:none} html{scroll-behavior:auto} }
+</style>
+</head>
+<body>
+
+<div class="progress" id="prog"></div>
+
+<!-- ============ 导航 ============ -->
+<header class="nav">
+  <div class="inner">
+    <div class="brand">
+      <span class="n">玄域秘境</span>
+      <span class="r">蒋子坤 · 系统与战斗策划</span>
+    </div>
+    <nav class="links" id="navlinks">
+      <a href="#overview">概览</a>
+      <a href="#combat">战斗</a>
+      <a href="#loop">流程</a>
+      <a href="#numbers">数值</a>
+      <a href="#enemy">敌人</a>
+      <a href="#level">关卡</a>
+      <a href="#tech">技术</a>
+      <a href="#plan">进度</a>
+    </nav>
+    <a class="cta" href="#contact">联系我</a>
+  </div>
+</header>
+
+<!-- ============ Hero ============ -->
+<section class="hero">
+  <div class="bg"></div>
+  <div class="veil"></div>
+  <div class="inner">
+    <div class="copy">
+      <span class="eyebrow">UNITY / ACTION ROGUELIKE</span>
+      <h1>玄域秘境</h1>
+      <p class="sub">东方玄幻 · 2D 俯视角动作 Roguelike｜系统与战斗策划 Demo</p>
+      <p class="lead">从山门出发，穿过桃林，最后在落霞古殿挑战紫霄妖君。探索途中开宝箱、采灵草、参悟石碑，攒灵石换秘籍。整套循环已经跑通成可玩原型，战斗规则、资源消耗和数值都能上手验证。</p>
+      <div class="meta">
+        <span class="chip">类型 <b>2D 俯视角 · 动作 Roguelike</b></span>
+        <span class="chip">周期 <b>2026.11 – 12</b></span>
+        <span class="chip">我的职责 <b>系统 / 战斗 / 关卡 / 数值</b></span>
+        <span class="chip">引擎 <b>Unity · C#</b></span>
+      </div>
+      <span class="scroll"><i></i>往下看</span>
+    </div>
+    <figure class="art"><img src="assets/hero-cover-ext.jpg" alt="《玄域秘境》落霞古殿 Boss 战：九尾紫霄妖君与持剑主角对峙"></figure>
+  </div>
+</section>
+
+<!-- ============ 数字条 ============ -->
+<div class="stats">
+  <div class="row">
+    <div class="cell"><div class="num">3</div><div class="lbl">可走区域，另有 3 个占位</div></div>
+    <div class="cell"><div class="num">12</div><div class="lbl">件秘籍，分四档品质</div></div>
+    <div class="cell"><div class="num">0.5<small style="font-size:.45em">s</small></div><div class="lbl">一轮出手，动作有代价</div></div>
+    <div class="cell"><div class="num">3092</div><div class="lbl">行 C#，17 个脚本</div></div>
+  </div>
+</div>
+
+<!-- ============ 01 概览 ============ -->
+<section class="blk" id="overview">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">01</span>
+      <div>
+        <h2>项目概况｜基本信息与玩法简介</h2>
+        <p>《玄域秘境》是一个能直接运行的 2D 俯视角动作 Roguelike，下面是项目基本信息和当前版本已经实现的内容。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <figure class="shot wide rv js-zoom">
+      <img src="assets/shot-gate.jpg" alt="落霞古殿封印殿门实机截图：左上气血、法力、耐力三条，F 键提示需要桃灵印记" loading="lazy">
+      <figcaption>实机画面：左上是<b>气血、法力、耐力</b>三条，左下技能栏，顶部区域名，右上灵石与斩妖计数。前方是落霞古殿的封印殿门，拿到「桃灵印记」才能解开封印进殿。</figcaption>
+    </figure>
+
+    <div class="two" style="margin-top:30px">
+      <div class="rv">
+        <div class="metagrid">
+          <div class="it"><div class="k">项目类型</div><div class="v">2D 俯视角 · 动作 Roguelike</div></div>
+          <div class="it"><div class="k">开发周期</div><div class="v">2026.11 至 12</div></div>
+          <div class="it"><div class="k">我的工作</div><div class="v">系统、战斗、关卡、数值</div></div>
+          <div class="it"><div class="k">当前形态</div><div class="v">可玩原型，本机运行</div></div>
+          <div class="it"><div class="k">引擎代码</div><div class="v">Unity · C# · 17 个脚本 / 3092 行</div></div>
+          <div class="it"><div class="k">美术管线</div><div class="v">AI 生成底图，Python 切图与像素化</div></div>
+          <div class="it"><div class="k">可玩区域</div><div class="v">3 个，另有 3 个占位</div></div>
+          <div class="it"><div class="k">玩法验证</div><div class="v">规则、消耗、数值均可实操验证</div></div>
+        </div>
+      </div>
+      <div class="rv">
+        <ul class="bullets">
+          <li><b>一场 Boss 收尾</b>：三个区域都是进殿前的准备，最后在落霞古殿和紫霄妖君打一场，之前攒下的灵石和秘籍会直接影响这一战。</li>
+          <li><b>三条资源分开计算</b>：气血挨打、法力放技能、耐力闪避，乱按会被其中一条卡住。</li>
+          <li><b>12 件秘籍四档品质</b>：每局三选一抽到的组合不同，用的打法也不同。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 02 战斗 ============ -->
+<section class="blk" id="combat">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">02</span>
+      <div>
+        <h2>战斗系统｜双段攻击与动作判定</h2>
+        <p>角色素材以近战挥剑为主，但我想做带弹幕的远程玩法。最后把两者合成一套双段攻击：挥砍打近身，剑气飞出去打远程。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <div class="frames rv">
+      <div class="frame"><span class="no">01</span><img src="assets/frame-01.jpg" alt="攻击动作预备帧" loading="lazy"><span class="tag">预备</span></div>
+      <div class="frame"><span class="no">02</span><img src="assets/frame-02.jpg" alt="蓄力前摇帧" loading="lazy"><span class="tag">蓄力 · 前摇</span></div>
+      <div class="frame"><span class="no">03</span><img src="assets/frame-03.jpg" alt="判定帧" loading="lazy"><span class="tag">判定帧</span></div>
+      <div class="frame"><span class="no">04</span><img src="assets/frame-04.jpg" alt="剑气脱离帧" loading="lazy"><span class="tag">剑气脱离</span></div>
+      <div class="frame"><span class="no">05</span><img src="assets/frame-05.jpg" alt="剑气飞行帧" loading="lazy"><span class="tag">剑气飞行</span></div>
+      <div class="frame"><span class="no">06</span><img src="assets/frame-06.jpg" alt="收剑后摇帧" loading="lazy"><span class="tag">收剑 · 后摇</span></div>
+    </div>
+
+    <div class="timeline rv">
+      <div class="bar">
+        <div class="seg a">前摇 0.09 s</div>
+        <div class="seg b">判定</div>
+        <div class="seg c">后摇 0.16 s（不可取消）</div>
+      </div>
+      <div class="legend">
+        <span><i style="background:#8fbfa6"></i>动作 0.25 秒走 4 帧，判定落在第 0.09 秒</span>
+        <span><i style="background:#c9a86a"></i>刀光先出、判定紧跟，打空和打中在画面上分得出来</span>
+        <span><i style="background:#5b6673"></i>一轮 0.5 秒才能再按</span>
+      </div>
+    </div>
+
+    <div class="cards" style="margin-top:34px">
+      <article class="card rv">
+        <div class="idx">01</div>
+        <h3>双段伤害</h3>
+        <div class="formula">20 + 16 = 36</div>
+        <p>挥砍 20 点、剑气 16 点。贴脸出一刀两段都能命中，合计 36 点，是只用剑气的 <b>2.25 倍</b>。离得远只能用剑气磨血，贴脸伤害更高，但要担被换血的风险。</p>
+      </article>
+      <article class="card rv">
+        <div class="idx">02</div>
+        <h3>出手节奏</h3>
+        <div class="formula">0.5 s 一轮出手</div>
+        <p>前摇 0.09 秒，看到抬手就能反应。后摇 0.16 秒不能取消，连按没用，一轮固定 0.5 秒，每次出手都要算好时机。</p>
+      </article>
+      <article class="card rv">
+        <div class="idx">03</div>
+        <h3>闪避消耗</h3>
+        <div class="formula">0.28 s / 30 耐力</div>
+        <p>一次闪避 0.28 秒无敌、0.8 秒冷却，吃掉 30 点耐力。满耐只够连滚三次，第四次只能靠走位。</p>
+      </article>
+    </div>
+
+    <div class="two rev" style="margin-top:34px">
+      <div class="rv">
+        <h3 class="serif" style="font-size:20px;margin:0 0 12px">御剑·千锋：什么时候舍得放</h3>
+        <p style="color:#bcc6d1;margin:0 0 14px">一次放 7 道剑气，扇形 90°，每道 26 伤、可穿透 2 个目标。耗蓝 45，满蓝只够放两次，放不放、什么时候放要自己掂量。</p>
+        <p class="note">千锋是这一局里最贵的技能，也是打 Boss 的主要输出。把它交给什么时候用，是每一局都要重新算的题。</p>
+      </div>
+      <figure class="shot rv js-zoom">
+        <img src="assets/shot-combat.jpg" alt="落英桃林实机战斗：御剑千锋扇形剑气" loading="lazy">
+        <figcaption>落英桃林实机：千锋一次 7 道剑气，90° 扇形，45 法力只够两发</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 03 一局的流程 ============ -->
+<section class="blk" id="loop">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">03</span>
+      <div>
+        <h2>一局的流程｜探索、资源与战利品</h2>
+        <p>一局的路线是山门、桃林、古殿三张图，中间穿插宝箱和石碑的三选一，资源都攒在探索阶段。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <div class="flow rv">
+      <div class="step"><div class="n">STEP 01</div><h4>山门出生</h4><span>石碑 · 宝箱 · 灵草，先把补给拿到手</span></div>
+      <div class="step"><div class="n">STEP 02</div><h4>桃林探索</h4><span>小妖 · 资源，边打边攒灵石</span></div>
+      <div class="step"><div class="n">STEP 03</div><h4>三选一</h4><span>12 件秘籍，换秘籍还是留灵石</span></div>
+      <div class="step"><div class="n">STEP 04</div><h4>古殿决战</h4><span>紫霄妖君，检验前面所有的准备</span></div>
+    </div>
+
+    <div class="two" style="margin-top:30px">
+      <figure class="shot rv js-zoom">
+        <img src="assets/shot-loop.jpg" alt="战利品三选一界面" loading="lazy">
+        <figcaption>战利品三选一界面。宝箱和悟道石碑共用一个卡池，品质分开抽，同组内不重复。所有交互都先显示提示，按 F 开箱后才出结果。</figcaption>
+      </figure>
+      <div class="rv">
+        <p style="color:#bcc6d1;margin:0 0 6px">灵石是探索阶段的主要资源。开宝箱给 <b>6~10 灵石</b>，参悟石碑要先花 <b>40 灵石</b>，两种方式都会触发一次三选一。走到石碑前，玩家要决定现在花灵石换一张秘籍，还是留着到下一张图再用。</p>
+        <ul class="bullets">
+          <li><b>三个区域的分工</b>：山门放补给和交互点，桃林放小妖和资源，古殿只放 Boss 战。玩家进新图之前，就知道这张图要做什么。</li>
+          <li><b>三选一的规则</b>：秘籍共 12 件，分凡 / 灵 / 仙 / 神四档，品质越高加成越大。同名秘籍再选会叠加，卡面上只显示具体数字。</li>
+          <li><b>区域切换</b>：换图时角色血量、灵石和已获得的秘籍都保留，前一张图攒下的东西会带进后面的战斗。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 04 数值 ============ -->
+<section class="blk" id="numbers">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">04</span>
+      <div>
+        <h2>数值设计｜属性、消耗与容错空间</h2>
+        <p>我的做法是先定玩家在一场战斗里能承受几次失误，再倒推伤害、消耗和冷却这些数字。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <div class="tables rv">
+      <div class="tbl">
+        <div class="t"><em>总表</em>主角 · 技能 · 敌人关键数值</div>
+        <table>
+          <thead><tr><th style="width:34%">对象</th><th>关键属性</th><th>值</th></tr></thead>
+          <tbody>
+            <tr><td>主角</td><td>气血 / 法力 / 耐力</td><td>100 / 100 / 100</td></tr>
+            <tr><td>挥砍 · 剑气</td><td>伤害（挥砍 / 剑气）/ 动作周期</td><td>20 / 16 / 0.5s</td></tr>
+            <tr><td>御剑 · 千锋</td><td>7 道剑气各 26 伤 / 冷却 / 耗蓝 / 穿透</td><td>5s / 45 / 2 个</td></tr>
+            <tr><td>闪避</td><td>无敌 / 冷却 / 耐力消耗 / 位移</td><td>0.28s / 0.8s / 30 / 120px</td></tr>
+            <tr><td>桃林狐</td><td>气血 / 伤害 / 速度</td><td>46 / 9 / 96 px/s</td></tr>
+            <tr><td>巡山蜂</td><td>气血 / 伤害 / 速度</td><td>30 / 6 / 132 px/s</td></tr>
+            <tr><td>紫霄妖君</td><td>气血 / 移速 / 暴走阈值</td><td>320 / 95 px/s / 30%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">完整数值集中在 <b>GameState.cs</b> 一处（气血 / 法力 / 耐力），12 件秘籍的效果与权重在 <b>LootTable.cs</b>，改完重启就生效，调平衡不用翻战斗代码。</p>
+    </div>
+
+    <div class="insights rv">
+      <div class="insight">
+        <h5>法力消耗</h5>
+        <p>满蓝 100，千锋一发 45，一场里只够放两次。回蓝 6 / 秒，放完一发要等 7.5 秒才回得上来，所以千锋放不放、什么时候放，要玩家自己掂量。</p>
+        <div class="fx">100 ÷ 45 = 2 发</div>
+      </div>
+      <div class="insight">
+        <h5>耐力与闪避</h5>
+        <p>满耐 100、闪避一次 30，连滚三次就空。回耐 25 / 秒，回满要 4 秒。0.28 秒无敌时间刚好能躲开横扫和扑击的判定，按晚了就照吃。</p>
+        <div class="fx">3 次连滚 → 4 秒回满</div>
+      </div>
+      <div class="insight">
+        <h5>对 Boss 的伤害核算</h5>
+        <p>千锋一轮 7 道、每道 26 伤，全中是 182。满蓝两发共 364，超过妖君的 320 血。但 7 道剑气要贴身才吃得满，暴走后它移速 ×1.25，站不住就打不出这个伤害。</p>
+        <div class="fx">2 × 182 = 364</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 05 敌人 ============ -->
+<section class="blk" id="enemy">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">05</span>
+      <div>
+        <h2>敌人设计｜小妖 AI 与 Boss 战</h2>
+        <p>两种小妖的数值和预警时间不一样，Boss 战把前面用到的走位、闪避和输出时机放在一起考。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <div class="enemies">
+      <article class="enemy rv">
+        <span class="role">已实装 · 46 / 9</span>
+        <h3>桃林狐</h3>
+        <div class="kv">教学点：看前摇，再决定闪不闪</div>
+        <p>跑得不快，视野也不大，平时在出生点附近游荡。贴身先亮 <b>0.42 秒</b>预警再扑咬，冷却 1.25 秒。</p>
+      </article>
+      <article class="enemy rv">
+        <span class="role">已实装 · 30 / 6</span>
+        <h3>巡山蜂</h3>
+        <div class="kv">教学点：用剑气先削它一截</div>
+        <p>全场最快、血最薄，会绕到身边再动手，亮 <b>0.34 秒</b>预警后咬一口，冷却 1 秒。</p>
+      </article>
+      <article class="enemy boss rv">
+        <span class="role">关底 Boss · 九尾妖狐</span>
+        <h3>紫霄妖君</h3>
+        <div class="kv">考核点：前两件事叠加，节奏更快</div>
+        <p>320 血，四招按距离和冷却挑招：贴身甩尾横扫、中距离扑击、定时在脚下和四周喷狐火。血量低于 <b>30%</b> 进<b>暴走</b>，移速和出招速度都会提升。</p>
+      </article>
+    </div>
+
+    <div class="states rv">
+      <strong style="font-family:var(--serif);font-size:14px;color:#eef2f7;margin-right:6px">小妖共用一条行为链</strong>
+      <span class="s">追击</span><span class="ar">→</span>
+      <span class="s">预警 0.34~0.42 秒</span><span class="ar">→</span>
+      <span class="s">出手</span><span class="ar">→</span>
+      <span class="s">硬直 / 冷却</span>
+    </div>
+
+    <div class="two" style="margin-top:26px">
+      <figure class="shot rv js-zoom">
+        <img src="assets/shot-enemy.jpg" alt="桃林阶段敌人与场景布置" loading="lazy">
+        <figcaption>桃林阶段：<b>两只狐、两只蜂、两个宝箱、四株醉仙花</b>。水面、凉亭和山石都挡人，树根另外做了碰撞。</figcaption>
+      </figure>
+      <div class="rv">
+        <p style="color:#bcc6d1;margin:0">所有攻击都分<b>预警和判定</b>两段：预警 0.34 到 0.42 秒，玩家有时间决定走位还是硬吃。两种小妖的区别只在速度和血量，学的是同一件事：看前摇。</p>
+        <p class="note">Boss 按距离和冷却挑招：贴身吃横扫，拉开吃扑击，站久了吃狐火。玩家要同时管站位、耐力与法力。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 06 关卡 ============ -->
+<section class="blk" id="level">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">06</span>
+      <div>
+        <h2>关卡设计｜三个区域与推进路线</h2>
+        <p>三个区域连成一条路线：山门放补给，桃林放探索和资源，古殿只放 Boss 战。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <div class="regions">
+      <article class="region rv">
+        <div class="tag">REGION 01 · 准备</div>
+        <h3>桃花山门</h3>
+        <p>开局的第一张图。玩家在这里熟悉移动、开箱和石碑交互，顺手把补给拿到手。交互点都摆在必经路线上，走一圈就能拿齐，不用绕路。</p>
+        <div class="big">6 处交互点</div>
+        <div class="big-lbl">宝箱、灵草、石碑、传送阵都在主路上</div>
+      </article>
+      <article class="region rv">
+        <div class="tag">REGION 02 · 积累</div>
+        <h3>落英桃林</h3>
+        <p>以探索为主的一张图。两种小妖守着资源点，打完小妖、开完箱子，进古殿前要花的灵石和秘籍基本都在这张图攒出来。</p>
+        <div class="big">2 种小妖</div>
+        <div class="big-lbl">另有两个宝箱和四株灵草</div>
+      </article>
+      <article class="region rv">
+        <div class="tag">REGION 03 · 决战</div>
+        <h3>落霞古殿</h3>
+        <p>这局的收尾。只有一场紫霄妖君，没有宝箱，也没有岔路。打不过或者打完了，场边传送阵都能回山门。</p>
+        <div class="big">1 场 Boss 战</div>
+        <div class="big-lbl">进殿没有门槛，三个区域直接连通</div>
+      </article>
+    </div>
+
+    <figure class="shot rv js-zoom" style="margin:0">
+      <img src="assets/map-hall.jpg" alt="古殿全景早期构图" loading="lazy">
+      <figcaption>古殿全景，早期构图：山门、桃林、古殿之间靠石阶和传送阵往返，桃源药圃是留给下一版的接口。</figcaption>
+    </figure>
+
+    <div class="mini3">
+      <div class="mini rv"><h5>交互与反馈</h5><p>走到宝箱附近会出现提示，按 F 开箱，拿到灵石并弹出一次三选一。所有交互都先给提示再给结果，玩家不用试错猜键位。</p></div>
+      <div class="mini rv"><h5>遮挡与碰撞</h5><p>水面、凉亭和山石都挡人，树根另外做了碰撞。碰撞体逐块手动摆放，贴墙走会滑开，不卡角色。</p></div>
+      <div class="mini rv"><h5>下一版接口</h5><p>桃源药圃是留给下一版的新区域，石阶已经摆在桃林右下，接上采集玩法就能通。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 07 技术 ============ -->
+<section class="blk" id="tech">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">07</span>
+      <div>
+        <h2>技术实现｜工程结构与开发流程</h2>
+        <p>关卡配置集中在一张表里，切图只换数据和背景。开发从 Figma 界面原型到 Unity 实现，写完直接在 Demo 里验证。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <div class="two">
+      <div class="rv">
+        <div class="stack">
+          <div class="row"><div class="k">core</div><div class="duty">数值 · 输入 · 打击反馈</div><div class="v">把关卡流程、战斗节奏和资源曲线写成<b>可执行的规则</b>，在 Demo 里逐条对照：判定帧够不够、闪避值不值、Boss 的招式会不会逼玩家做选择。发现问题就<b>改数值、改距离、改前摇</b>，改完立刻再玩一遍。</div></div>
+          <div class="row"><div class="k">areas</div><div class="duty">区域表 · 切图 · 刷怪点</div><div class="v">加一个新敌人只要新建一个脚本、填一张数值表；加一张图就是在配置表里多写一行。</div></div>
+          <div class="row"><div class="k">entities</div><div class="duty">玩家 · 小妖 · 妖君</div><div class="v">player / enemy / boss 各自独立，互不牵连。</div></div>
+          <div class="row"><div class="k">systems</div><div class="duty">剑气 · 狐火 · 预警</div><div class="v">技能实体与预警表现分开做，改表现不动判定。</div></div>
+          <div class="row"><div class="k">ui</div><div class="duty">状态条 · 技能栏 · 三选一</div><div class="v">界面单独一层，只读数值层，不写战斗逻辑。</div></div>
+          <div class="row"><div class="k">assets</div><div class="duty">序列帧 · 场景图 · 特效</div><div class="v">AI 生成底图，Python 切图与像素化入库。</div></div>
+        </div>
+        <p class="note">六个区域（含三个占位）写在一张配置表里：贴图、镜头、出生点、碰撞、交互物、刷怪点，加一张图只要填一行。切图只换数据和背景，角色状态直接带过去，不重载场景。</p>
+      </div>
+      <div class="rv">
+        <div class="devflow">
+          <div class="step"><h5>① Figma 界面原型</h5><span>角色状态、气血 / 法力 / 耐力、秘籍三选一、秘境探索流程</span></div>
+          <div class="step"><h5>② Unity MCP × Codex 开发</h5><span>场景搭建、GameObject 配置、C# 脚本编写</span></div>
+          <div class="step"><h5>③ 报错排查 + 人工实测</h5><span>逐项检查 AI 生成的代码与场景，调整数值与手感</span></div>
+        </div>
+        <ul class="bullets" style="margin-top:20px">
+          <li><b>3092 行</b> C#，17 个脚本，3 张可走地图。</li>
+          <li><b>已实现</b>三区域切换、角色战斗、敌人 AI、Boss 技能与战利品系统。</li>
+          <li><b>我对 AI 产出逐项验收</b>：场景、脚本、报错逐条过，不通过就改。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 08 进度 ============ -->
+<section class="blk" id="plan">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="no">08</span>
+      <div>
+        <h2>开发进度｜已完成、计划中与未开始</h2>
+        <p>按实际实现情况分三类：已经做完能上手玩的、排进后续计划的、暂时没排期的。</p>
+      </div>
+      <span class="rule"></span>
+    </div>
+
+    <div class="plans">
+      <article class="plan done rv">
+        <h4><i></i>已完成</h4>
+        <ul>
+          <li>三区域连通，切图保留血量、灵石与秘籍</li>
+          <li>宝箱、灵草、石碑（40 灵石）交互</li>
+          <li>挥砍、剑气、千锋、闪避与受击保护</li>
+          <li>两种小妖 AI：狐贴身扑咬、蜂绕圈突咬</li>
+          <li>妖君四招 + 暴走 + 死亡演出</li>
+          <li>战利品三选一：12 件 / 4 档品质 / 同名叠加</li>
+          <li>30 组角色动画：五朝向 × 六类动作</li>
+          <li>三张地图与碰撞体、Tab 隐藏界面</li>
+        </ul>
+      </article>
+      <article class="plan next rv">
+        <h4><i></i>后续开发计划</h4>
+        <ul>
+          <li><b>桃源药圃</b>：接上采集计数，采满一丛给一次三选一，保底一张高品质</li>
+          <li><b>葬花洞府</b>：只能领一次的传承台，给仙品或神品</li>
+          <li><b>桃灵祭坛</b>：复用妖君框架改成精英怪，加阵法范围伤害</li>
+          <li><b>区域推进</b>：加区域守卫或传送阵解锁，让进殿有门槛</li>
+          <li><b>音效与导出</b>：先补命中、受击音，再做可双击运行的包</li>
+        </ul>
+      </article>
+      <article class="plan todo rv">
+        <h4><i></i>还没做</h4>
+        <ul>
+          <li><b>妖君第二阶段</b>：现在只有一档暴走，分不分阶段还没定</li>
+          <li><b>存档与局外成长</b>：一局打完就结束</li>
+          <li><b>手柄与键位设置</b>：先把键鼠调顺</li>
+          <li><b>演示视频</b>：现有视频是三区域连通前的旧版本，要重录</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 关于 / 联系 ============ -->
+<section class="blk" id="contact">
+  <div class="wrap">
+    <div class="about">
+      <div class="rv">
+        <div class="head" style="margin-bottom:22px">
+          <span class="no">09</span>
+          <div><h2>关于</h2></div>
+          <span class="rule"></span>
+        </div>
+        <p>我希望策划设计不只停留在文档里，也能通过实际 Demo 验证：玩法是否有意思、数值是否合理、操作反馈是否符合预期，都要在实际体验里反复调整。</p>
+        <p>《玄域秘境》是我从玩法构思到原型实现的完整尝试，负责系统、战斗、关卡与数值设计。开发用 Figma 画界面原型，Unity MCP 连接 Codex 做实现，每一项产出都自己检查、实测过。如果你在找愿意抠判定帧、也愿意自己动手验证的策划，欢迎聊聊。</p>
+      </div>
+      <aside class="contact-card rv">
+        <h4>联系</h4>
+        <div class="line"><span class="k">姓名</span><span>蒋子坤</span></div>
+        <div class="line"><span class="k">方向</span><span>游戏策划 · 系统与玩法</span></div>
+        <div class="line"><span class="k">邮箱</span><a href="mailto:2090154782@qq.com">2090154782@qq.com</a></div>
+        <div class="line"><span class="k">电话</span><a href="tel:13521065727">13521065727</a></div>
+        <div class="line"><span class="k">Demo</span><a href="https://pcnpkvozqls8.doubao.link/app/app_17kuzv1aswh" target="_blank">可玩原型（点开即玩）</a></div>
+        <div class="line"><span class="k">时间</span><span>2026.12</span></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="fl"><span>《玄域秘境》系统与战斗策划作品集</span><span>蒋子坤</span><span>2026.12</span></div>
+  <div>本页图片与数据均来自可玩原型，可直接用于面试讲解。</div>
+</footer>
+
+<!-- 灯箱 -->
+<div class="lb" id="lb"><span class="close">×</span><img alt="放大查看" id="lbimg"></div>
+
+<script>
+/* 滚动进度 */
+var prog = document.getElementById('prog');
+function onScroll() {
+  var h = document.documentElement.scrollHeight - window.innerHeight;
+  var p = h > 0 ? (window.scrollY / h) * 100 : 0;
+  prog.style.width = p + '%';
+}
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
+
+/* 导航高亮 */
+var navLinks = Array.prototype.slice.call(document.querySelectorAll('#navlinks a'));
+var secs = navLinks.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+function markNav() {
+  var y = window.scrollY + 140;
+  var cur = -1;
+  secs.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; });
+  navLinks.forEach(function (a, i) { a.classList.toggle('on', i === cur); });
+}
+window.addEventListener('scroll', markNav, { passive: true });
+window.addEventListener('resize', markNav);
+markNav();
+
+/* 出现动画 */
+var io = new IntersectionObserver(function (entries) {
+  entries.forEach(function (e) {
+    if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+  });
+}, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+document.querySelectorAll('.rv').forEach(function (el) { io.observe(el); });
+
+/* 图片放大 */
+var lb = document.getElementById('lb');
+var lbimg = document.getElementById('lbimg');
+document.querySelectorAll('.js-zoom').forEach(function (fig) {
+  fig.addEventListener('click', function () {
+    var img = fig.querySelector('img');
+    if (!img) return;
+    lbimg.src = img.currentSrc || img.src;
+    lb.classList.add('on');
+  });
+});
+lb.addEventListener('click', function () { lb.classList.remove('on'); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') lb.classList.remove('on'); });
+</script>
+</body>
+</html>
